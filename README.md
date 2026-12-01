@@ -1,5 +1,7 @@
 # Launch Fixer for Raspberry Pi OS
 
+**Version 1.1.0**
+
 Double-clicking an app on the Raspberry Pi desktop keeps asking:
 
 > *This text file seems to be an executable script. What do you want to do with it?*
@@ -41,6 +43,10 @@ PCManFM also has to be **fully** restarted. It reads settings only at startup, a
 - Python scripts launch as `python3 script.py`, so the script itself doesn't need to be executable
 
 ![New shortcut tab](screenshots/new-shortcut.png)
+
+## Updating
+
+The version number is in the bottom-right corner of the window (and the title bar). Click **Check for update** to compare it with the latest version on GitHub. If a newer one exists, Launch Fixer downloads it, checks that it's a valid Python file, keeps a `.bak` copy of your current version, and restarts itself.
 
 ## Install
 
@@ -84,3 +90,8 @@ pkill -KILL -x pcmanfm; sleep 2; pgrep -a pcmanfm || (pcmanfm --desktop &)
 - Raspberry Pi OS (Bookworm or later), tested on a Raspberry Pi 5
 - Python 3 with Tkinter (`python3-tk`)
 - `gio` (part of the default desktop install)
+
+## Changelog
+
+- **1.1.0**: Fixes the real cause: `quick_exec` is set in the PCManFM profile config too. Full desktop restart. Version number and **Check for update** button.
+- **1.0.0**: First release

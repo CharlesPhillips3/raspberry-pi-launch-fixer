@@ -7,7 +7,11 @@
 - Restarts the desktop so changes take effect
 - Creates new shortcuts that open with no prompt
 """
+import os
 import re
+import sys
+import threading
+import urllib.request
 import shlex
 import stat
 import subprocess
@@ -15,6 +19,10 @@ import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
+
+__version__ = "1.1.0"
+REPO = "CharlesPhillips3/raspberry-pi-launch-fixer"
+UPDATE_URL = f"https://raw.githubusercontent.com/{REPO}/main/launch-fixer.py"
 
 HOME = Path.home()
 DESKTOP = HOME / "Desktop"
@@ -169,11 +177,26 @@ def safe_filename(name: str) -> str:
     return s or "shortcut"
 
 
+def parse_version(text: str):
+    m = re.search(r'^__version__\s*=\s*["\']([\d.]+)["\']', text, re.M)
+    return m.group(1) if m else None
+
+
+def vtuple(v: str):
+    return tuple(int(x) for x in v.split(".") if x.isdigit())
+
+
+def fetch_latest():
+    req = urllib.request.Request(UPDATE_URL, headers={"Cache-Control": "no-cache"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return r.read().decode("utf-8")
+
+
 # ---------------------------------------------------------------- app
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Launch Fixer")
+        self.title(f"Launch Fixer v{__version__}")
         self.geometry("760x560")
         self.minsize(640, 440)
         self.configure(bg=BG)
@@ -188,9 +211,17 @@ class App(tk.Tk):
         self._build_fix()
         self._build_new()
 
+        foot = ttk.Frame(self)
+        foot.pack(fill="x", padx=14, pady=(0, 8))
+        # pack the right-hand items first so long status text can't hide them
+        self.update_btn = ttk.Button(foot, text="Check for update",
+                                     command=self.check_update)
+        self.update_btn.pack(side="right")
+        ttk.Label(foot, text=f"v{__version__}", style="Muted.TLabel").pack(
+            side="right", padx=(8, 8))
         self.status = tk.StringVar(value="Ready.")
-        ttk.Label(self, textvariable=self.status, style="Muted.TLabel").pack(
-            fill="x", padx=14, pady=(0, 8))
+        ttk.Label(foot, textvariable=self.status, style="Muted.TLabel",
+                  wraplength=520).pack(side="left", fill="x", expand=True)
         self.refresh()
 
     # ---- style
@@ -220,6 +251,56 @@ class App(tk.Tk):
                      borderwidth=0)
         st.map("Treeview", background=[("selected", "#44474e")])
         st.configure("TEntry", foreground=FG, insertcolor=FG)
+
+    # ---- updates
+    def check_update(self):
+        self.update_btn.state(["disabled"])
+        self.status.set("Checking for updates\u2026")
+
+        def work():
+            try:
+                text = fetch_latest()
+                err = None
+            except Exception as e:  # noqa: BLE001
+                text, err = None, str(e)
+            self.after(0, lambda: self._update_result(text, err))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _update_result(self, text, err):
+        self.update_btn.state(["!disabled"])
+        if err:
+            self.status.set("Couldn't check for updates.")
+            messagebox.showerror("Update", f"Couldn't reach GitHub:\n{err}")
+            return
+        latest = parse_version(text or "")
+        if not latest:
+            self.status.set("Update check failed: no version found.")
+            return
+        if vtuple(latest) <= vtuple(__version__):
+            self.status.set(f"You're up to date (v{__version__}).")
+            return
+        if not messagebox.askyesno(
+                "Update available",
+                f"Launch Fixer v{latest} is available (you have v{__version__}).\n\n"
+                "Update and restart now?"):
+            self.status.set(f"v{latest} is available.")
+            return
+        try:
+            compile(text, "launch-fixer.py", "exec")  # don't install a broken file
+            me = Path(os.path.realpath(__file__))
+            tmp = me.with_name(me.name + ".new")
+            tmp.write_text(text)
+            try:
+                me.with_name(me.name + ".bak").write_text(me.read_text())
+            except OSError:
+                pass
+            os.replace(tmp, me)
+        except Exception as e:  # noqa: BLE001
+            messagebox.showerror("Update failed", str(e))
+            return
+        self.destroy()
+        os.execv(sys.executable, [sys.executable, str(me)])
 
     # ---- fix tab
     def _build_fix(self):
