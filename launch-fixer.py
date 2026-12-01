@@ -74,18 +74,40 @@ def fix_shortcut(p: Path) -> str:
     return "; ".join(errors)
 
 
-def read_quick_exec() -> bool:
+def config_files():
+    """libfm.conf plus every PCManFM profile's pcmanfm.conf.
+
+    PCManFM loads libfm.conf first, then its profile's pcmanfm.conf, so a
+    quick_exec line in the profile file wins. Both have to agree.
+    """
+    files = [LIBFM_CONF]
+    files += sorted((HOME / ".config" / "pcmanfm").glob("*/pcmanfm.conf"))
+    return files
+
+
+def _file_quick_exec(path: Path):
     try:
-        text = LIBFM_CONF.read_text()
+        m = re.search(r"^\s*quick_exec\s*=\s*(\d)\s*$", path.read_text(), re.M)
     except OSError:
-        return False
-    return bool(re.search(r"^\s*quick_exec\s*=\s*1\s*$", text, re.M))
+        return None
+    return None if not m else m.group(1) == "1"
+
+
+def read_quick_exec() -> bool:
+    vals = [v for v in (_file_quick_exec(p) for p in config_files()) if v is not None]
+    return bool(vals) and all(vals)
 
 
 def write_quick_exec(on: bool):
-    LIBFM_CONF.parent.mkdir(parents=True, exist_ok=True)
+    for path in config_files():
+        if path == LIBFM_CONF or path.exists():
+            _write_quick_exec_file(path, on)
+
+
+def _write_quick_exec_file(path: Path, on: bool):
+    path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        lines = LIBFM_CONF.read_text().splitlines()
+        lines = path.read_text().splitlines()
     except OSError:
         lines = []
     val = "1" if on else "0"
@@ -108,7 +130,7 @@ def write_quick_exec(on: bool):
         if not seen_config:
             out.append("[config]")
         out.append(f"quick_exec={val}")
-    LIBFM_CONF.write_text("\n".join(out) + "\n")
+    path.write_text("\n".join(out) + "\n")
 
 
 def pcmanfm_desktop_args():
@@ -129,7 +151,8 @@ def restart_desktop():
     args = pcmanfm_desktop_args()
     # "pcmanfm --desktop-off" only hides the desktop; the same process keeps its
     # cached file info and old settings. Stop the process for a real restart.
-    run(["pkill", "-x", "pcmanfm"])
+    # SIGKILL so it can't save its old in-memory settings over the new ones.
+    run(["pkill", "-KILL", "-x", "pcmanfm"])
     # On labwc the desktop is respawned automatically (lwrespawn); wait for it.
     for _ in range(6):
         time.sleep(0.5)
@@ -202,8 +225,9 @@ class App(tk.Tk):
     def _build_fix(self):
         f = self.tab_fix
         ttk.Label(f, text="Desktop shortcuts", style="H.TLabel").pack(anchor="w")
-        ttk.Label(f, text="Shortcuts marked ⚠ will show the “Execute File” "
-                          "prompt. Fix removes the execute mark and marks them trusted.",
+        ttk.Label(f, text="Shortcuts marked \u26a0 will show the \u201cExecute File\u201d prompt. "
+                          "Fix all turns on the file manager's \u201cdon't ask\u201d setting in every "
+                          "config file and tidies each shortcut (no execute mark, trusted).",
                   style="Muted.TLabel", wraplength=700).pack(anchor="w", pady=(2, 8))
 
         cols = ("name", "file", "exec", "trust", "state")
@@ -235,10 +259,12 @@ class App(tk.Tk):
     def refresh(self):
         self.tree.delete(*self.tree.get_children())
         files = sorted(DESKTOP.glob("*.desktop")) if DESKTOP.is_dir() else []
+        quick = read_quick_exec()
         bad = 0
         for p in files:
             ex, tr = is_exec(p), is_trusted(p)
-            prompts = ex and not tr
+            # PCManFM asks about every shortcut unless quick_exec is on
+            prompts = not quick
             bad += prompts
             self.tree.insert("", "end", iid=str(p), values=(
                 desktop_name(p), p.name, "yes" if ex else "no",
@@ -253,6 +279,10 @@ class App(tk.Tk):
 
     def _fix(self, paths):
         errs = []
+        try:
+            write_quick_exec(True)
+        except OSError as e:
+            errs.append(f"setting: {e}")
         for p in paths:
             e = fix_shortcut(Path(p))
             if e:
