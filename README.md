@@ -1,4 +1,4 @@
-# Launch Fixer
+# Launch Fixer for Raspberry Pi OS
 
 Double-clicking an app on the Raspberry Pi desktop keeps asking:
 
@@ -45,14 +45,14 @@ PCManFM also has to be **fully** restarted. It reads settings only at startup, a
 ## Install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/CharlesPhillips3/launch-fixer/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/CharlesPhillips3/raspberry-pi-launch-fixer/main/install.sh | bash
 ```
 
 Or clone it:
 
 ```bash
-git clone https://github.com/CharlesPhillips3/launch-fixer.git
-cd launch-fixer && ./install.sh
+git clone https://github.com/CharlesPhillips3/raspberry-pi-launch-fixer.git
+cd raspberry-pi-launch-fixer && ./install.sh
 ```
 
 The installer puts the app in `~/.local/bin`, adds **Launch Fixer** to the menu under **Accessories**, and puts a shortcut on your Desktop. If `python3-tk` is missing, it installs it.

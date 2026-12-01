@@ -1,7 +1,7 @@
 #!/bin/bash
 # Launch Fixer installer for Raspberry Pi OS
 set -e
-REPO="https://raw.githubusercontent.com/CharlesPhillips3/launch-fixer/main"
+REPO="https://raw.githubusercontent.com/CharlesPhillips3/raspberry-pi-launch-fixer/main"
 BIN="$HOME/.local/bin"
 APPS="$HOME/.local/share/applications"
 mkdir -p "$BIN" "$APPS"
