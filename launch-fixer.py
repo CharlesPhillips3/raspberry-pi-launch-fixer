@@ -20,7 +20,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-__version__ = "1.1.0"
+__version__ = "1.1.1"
 REPO = "CharlesPhillips3/raspberry-pi-launch-fixer"
 UPDATE_URL = f"https://raw.githubusercontent.com/{REPO}/main/launch-fixer.py"
 
@@ -82,15 +82,41 @@ def fix_shortcut(p: Path) -> str:
     return "; ".join(errors)
 
 
-def config_files():
-    """libfm.conf plus every PCManFM profile's pcmanfm.conf.
+SYSTEM_DIRS = [Path(d) for d in
+               os.environ.get("XDG_CONFIG_DIRS", "/etc/xdg").split(":") if d]
 
-    PCManFM loads libfm.conf first, then its profile's pcmanfm.conf, so a
-    quick_exec line in the profile file wins. Both have to agree.
+
+def running_profile():
+    args = pcmanfm_desktop_args()
+    if "--profile" in args:
+        i = args.index("--profile")
+        if i + 1 < len(args):
+            return args[i + 1]
+    for a in args:
+        if a.startswith("--profile="):
+            return a.split("=", 1)[1]
+    return "default"
+
+
+def profiles():
+    """Every PCManFM profile that exists for this user, system-wide, or is running."""
+    names = {running_profile()}
+    for base in [HOME / ".config"] + SYSTEM_DIRS:
+        names.update(p.parent.name for p in (base / "pcmanfm").glob("*/pcmanfm.conf"))
+    return sorted(names)
+
+
+def config_files():
+    """The user's libfm.conf plus a user pcmanfm.conf for every profile.
+
+    PCManFM loads libfm.conf (system, then user), then the profile's pcmanfm.conf
+    (system, then user), so the last quick_exec line it sees wins. If the user
+    has no profile file, the system one in /etc/xdg/pcmanfm/<profile>/ decides,
+    so we create a user file for each profile rather than only editing ones
+    that already exist.
     """
-    files = [LIBFM_CONF]
-    files += sorted((HOME / ".config" / "pcmanfm").glob("*/pcmanfm.conf"))
-    return files
+    return [LIBFM_CONF] + [HOME / ".config" / "pcmanfm" / n / "pcmanfm.conf"
+                           for n in profiles()]
 
 
 def _file_quick_exec(path: Path):
@@ -101,15 +127,30 @@ def _file_quick_exec(path: Path):
     return None if not m else m.group(1) == "1"
 
 
+def _effective(rel: str):
+    """Value PCManFM ends up with for one file: user copy, else system copy."""
+    v = _file_quick_exec(HOME / ".config" / rel)
+    if v is None:
+        for d in SYSTEM_DIRS:
+            v = _file_quick_exec(d / rel)
+            if v is not None:
+                break
+    return v
+
+
 def read_quick_exec() -> bool:
-    vals = [v for v in (_file_quick_exec(p) for p in config_files()) if v is not None]
-    return bool(vals) and all(vals)
+    """True only if quick_exec ends up on for every profile."""
+    base = _effective("libfm/libfm.conf")
+    vals = []
+    for n in profiles():
+        v = _effective(f"pcmanfm/{n}/pcmanfm.conf")
+        vals.append(base if v is None else v)
+    return bool(vals) and all(bool(v) for v in vals)
 
 
 def write_quick_exec(on: bool):
     for path in config_files():
-        if path == LIBFM_CONF or path.exists():
-            _write_quick_exec_file(path, on)
+        _write_quick_exec_file(path, on)
 
 
 def _write_quick_exec_file(path: Path, on: bool):

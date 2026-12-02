@@ -1,6 +1,6 @@
 # Launch Fixer for Raspberry Pi OS
 
-**Version 1.1.0**
+**Version 1.1.1**
 
 Double-clicking an app on the Raspberry Pi desktop keeps asking:
 
@@ -20,7 +20,7 @@ The catch is that `quick_exec` lives in **two** files, and the second one wins:
 1. `~/.config/libfm/libfm.conf`: the file manager's general settings
 2. `~/.config/pcmanfm/<profile>/pcmanfm.conf`: the desktop profile's settings (for example `default` or `LXDE-pi`), loaded after the first
 
-If the profile file says `quick_exec=0`, turning it on in `libfm.conf` does nothing. Launch Fixer sets it in both.
+If the profile file says `quick_exec=0`, turning it on in `libfm.conf` does nothing. And if you have no profile file of your own, PCManFM uses the system one in `/etc/xdg/pcmanfm/<profile>/`, which can also say `quick_exec=0`. Launch Fixer sets it in `libfm.conf` and creates or updates your own file for every profile, including the one the desktop is running.
 
 PCManFM also has to be **fully** restarted. It reads settings only at startup, and `pcmanfm --desktop-off` doesn't restart the process. A normal shutdown can also save its old in-memory settings back over your change, so Launch Fixer stops it with `SIGKILL` and lets it start fresh.
 
@@ -74,15 +74,23 @@ python3 launch-fixer.py
 ## Doing it by hand
 
 ```bash
-# turn quick_exec on in libfm.conf and in every PCManFM profile
-mkdir -p ~/.config/libfm
-grep -q '^quick_exec=' ~/.config/libfm/libfm.conf 2>/dev/null \
-  && sed -i 's/^quick_exec=.*/quick_exec=1/' ~/.config/libfm/libfm.conf \
-  || printf '[config]\nquick_exec=1\n' >> ~/.config/libfm/libfm.conf
-sed -i 's/^quick_exec=.*/quick_exec=1/' ~/.config/pcmanfm/*/pcmanfm.conf
+# 1. which profile is the desktop running? (usually LXDE-pi or default)
+P=$(ps -o args= -C pcmanfm | grep -o -- '--profile[= ][^ ]*' | head -1 | sed 's/--profile[= ]//')
+P=${P:-default}
 
-# full restart (SIGKILL so it can't save the old setting back)
-pkill -KILL -x pcmanfm; sleep 2; pgrep -a pcmanfm || (pcmanfm --desktop &)
+# 2. turn quick_exec on in libfm.conf and in your own file for every profile
+mkdir -p ~/.config/libfm ~/.config/pcmanfm/$P
+touch ~/.config/libfm/libfm.conf ~/.config/pcmanfm/$P/pcmanfm.conf
+for f in ~/.config/libfm/libfm.conf ~/.config/pcmanfm/*/pcmanfm.conf; do
+  if grep -q '^quick_exec=' "$f"; then
+    sed -i 's/^quick_exec=.*/quick_exec=1/' "$f"
+  else
+    printf '[config]\nquick_exec=1\n' >> "$f"
+  fi
+done
+
+# 3. full restart (SIGKILL so it can't save the old setting back)
+pkill -KILL -x pcmanfm; sleep 2; pgrep -a pcmanfm || (pcmanfm --desktop --profile $P &)
 ```
 
 ## Requirements
@@ -93,5 +101,6 @@ pkill -KILL -x pcmanfm; sleep 2; pgrep -a pcmanfm || (pcmanfm --desktop &)
 
 ## Changelog
 
+- **1.1.1**: Also fixes Pis with no profile file of their own (for example some Raspberry Pi 4 setups). The system default in `/etc/xdg/pcmanfm/` was overriding the setting.
 - **1.1.0**: Fixes the real cause: `quick_exec` is set in the PCManFM profile config too. Full desktop restart. Version number and **Check for update** button.
 - **1.0.0**: First release
